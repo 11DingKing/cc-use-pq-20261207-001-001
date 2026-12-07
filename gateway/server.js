@@ -20,7 +20,7 @@ export async function start({ location,master,admin,port=0,clock=Date.now,pollLi
   try{
     db.atomic(()=>{
       verifyJournal(db);
-      inspectState(db);
+      inspectState(db,clock());
       initializeAdmin(db,admin,clock());
     });
     const server = httpServer({db,routes:router(db),clock,onUnexpected,pollLimit});

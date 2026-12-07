@@ -16,19 +16,30 @@ Venue Entry 为演出开售前后的真实排队与下游结算容量提供安�
 | --- | --- | --- |
 | 管理员 | POST /v1/staff | name、role，角色为 registrar、operator、worker、auditor 之一 |
 | 管理员 | POST /v1/staff/{name}/disable | 停用人员，已认领但仍未处理的结算须先处置 |
-| 运营 | POST /v1/events | event、title、opensAt、closesAt、capacity、pace、intervalMs、permitMs |
-| 运营 | POST /v1/events/{id}/limits | expectedVersion、capacity、pace、intervalMs |
+| 运营 | POST /v1/events | event、title、opensAt、closesAt、capacity、pace、intervalMs、permitMs，可附 soloAdvance、groupMaxRounds 约定混合候场规则 |
+| 运营 | POST /v1/events/{id}/limits | expectedVersion、capacity、pace、intervalMs，可附 soloAdvance、groupMaxRounds（缺省保留原值） |
 | 运营 | POST /v1/events/{id}/gate | expectedVersion、action 为 pause 或 resume、reason |
-| 登记员 | POST /v1/events/{id}/registrations | registration 为已通过外部核验的高熵引用，登记为场次独立假名 |
+| 登记员 | POST /v1/events/{id}/registrations | registration 为已通过外部核验的高熵引用，可附 partySize（1–100，大于 1 即整组团体），登记为场次独立假名 |
 | 登记员 | POST /v1/events/{id}/registrations/{subject}/suspend | 停参与者凭据、排位与未用准入，已开始的结算继续留痕 |
 | 参与者 | GET /v1/events/{id} | 自己所属的场次及开放状态 |
 | 参与者 | POST /v1/events/{id}/join | 创建或查回该人已有的唯一排位 |
-| 参与者 | GET /v1/events/{id}/turn | 查询自己的排位、此前仍等待人数，有效时返回准入凭据 |
-| 参与者 | DELETE /v1/events/{id}/turn | 自行退出，立即失去未使用的准入 |
-| 运营 | POST /v1/events/{id}/advance | limit 可选，最多发放 100 个准入 |
-| 运营或审计 | GET /v1/events/{id}/summary、/preview | 真实占用、限频、开放状态与可发数量 |
+| 参与者 | GET /v1/events/{id}/turn | 查询自己的排位、此前仍等待人数与占座、有效时返回准入凭据 |
+| 参与者 | DELETE /v1/events/{id}/turn | 自行退出，立即失去未使用的准入并释放对应占座 |
+| 运营 | POST /v1/events/{id}/advance | limit 可选，最多发放 100 个准入，响应给出本轮发放、绕行团体、受阻原因与单人前进量 |
+| 运营或审计 | GET /v1/events/{id}/summary、/preview | 真实占座、限频、开放状态、等待中的团体与可发数量 |
 
 现场提前登记不等于提早结算。开售前只排队；场次暂停期间可继续入队但不发新准入。发放顺序按服务器写入的排位前进，客户端可用查询了解自己的状态。凭据以场次、真实账户、排位、发放世代和期限为边界。过期和退出后该排位终结。暂停或调整容量保留已发凭据至原期限，场次截止前均可使用；常规限额减少后的暂时超额只阻止新发放。过期或退出释放在途容量，但该次发放在原滚动窗口内继续计数。频繁刷新返回 429 和 Retry-After，等待后查询不会改变排位。
+
+## 团体整组入场
+
+登记时给出大于 1 的 partySize 即登记为一个已核验团体。团体在队列里只占一个排位，发放时得到**一张**覆盖全部登记座位的准入凭据，凭据只能发起**一笔**整体结算，系统结构上不允许把团体拆成多张可分别使用的准入。普通观众即 partySize 为 1 的登记，继续按一人办理。容量、滚动限频和结算占用一律按座位数（partySize 求和）计算；已发放凭据与已开始结算所承诺的座位始终计入占用，不会被当成空余重新发放。
+
+混合候场的两个约定随场次配置：
+
+- `soloAdvance`：每一轮要为合格单人保留的前进量（默认 1，可取 0）。队首团体暂时凑不齐座位时，只要本轮单人保留量仍有余额、且该团体还没等满 `groupMaxRounds` 轮，排在它后面、当下确能容纳的合格单人这轮仍会被实际放行；保留量用尽或后面的人本身也放不下时，这一轮不再越过团体，`preview`/`advance` 会给出 `solo_reserve_spent`、`capacity_shortfall`、`pace_shortfall` 等具体原因，而不会把人显示成已放行。
+- `groupMaxRounds`：团体最长可被绕行的发放轮数（默认 3）。团体每被真实绕行一轮，其排位上的等待计数加一；达到上限后团体进入 `group_wait_due`，后续轮次不再增加绕行计数，并在容量与限频一凑齐时优先得到一次整组机会。`soloAdvance` 为 0 时退化为严格先到先得，队首团体放不下则后面的人一律等待。
+
+团体的等待轮数、当前差额（needed/available/shortfall）以及本轮会放行还是绕行，可在 GET /preview 的 `groups` 中核对；GET /summary 的 `waitingGroups`、`turnSeats`、`settlementSeats` 给出按座位的实际占用。容量不足以兑现承诺时只返回受阻原因与真实可发数量，绝不显示为已经放行。
 
 ## 结算交接
 

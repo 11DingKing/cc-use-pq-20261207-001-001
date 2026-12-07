@@ -85,7 +85,7 @@ export function router(db) {
     endpoint('GET','/v1/journal',['admin','auditor'],({url})=>
       journalPage(db,queryValue(url,'after',0,Number.MAX_SAFE_INTEGER),queryValue(url,'limit',50,100)),
       {query:['after','limit']}),
-    endpoint('GET','/v1/integrity',['admin','auditor'],()=>
-      ({journal:verifyJournal(db),state:inspectState(db)}))
+    endpoint('GET','/v1/integrity',['admin','auditor'],({at})=>
+      ({journal:verifyJournal(db),state:inspectState(db,at)}))
   ];
 }

@@ -8,12 +8,14 @@ export const findTurn = (db,event,subject) =>
 
 export function turnView(db,row) {
   const ahead = row.status === 'waiting'
-    ? db.one("SELECT count(*) AS n FROM queue WHERE event=? AND status='waiting' AND turn<?",
-      row.event,row.turn).n
-    : null;
+    ? db.one("SELECT count(*) AS n,coalesce(sum(party_size),0) AS seats FROM queue WHERE event=? " +
+      "AND status='waiting' AND turn<?",row.event,row.turn)
+    : {n:null,seats:null};
   return {
     event:row.event,turn:row.turn,joinedAt:row.joined_at,status:row.status,
-    ahead,reason:row.exit_reason
+    partySize:row.party_size,kind:row.party_size>1?'group':'solo',
+    bypassedRounds:row.bypassed_rounds,
+    ahead:ahead.n,aheadSeats:ahead.seats,reason:row.exit_reason
   };
 }
 
@@ -28,9 +30,13 @@ export function joinLine(db,actor,id,at) {
   const previous = findTurn(db,id,actor.subject);
   if (previous) return { ...turnView(db,previous),repeated:true };
   requireWhen(phase(event,at) !== 'closed',409,'EVENT_CLOSED');
-  const { lastInsertRowid: turn } = db.write(`INSERT INTO queue(event,subject,joined_at,status)
-    VALUES (?,?,?,'waiting')`,id,actor.subject,at);
-  writeEvent(db,at,actorName(actor),'line.joined',id,String(turn));
+  const attendee = present(
+    db.one('SELECT party_size FROM attendees WHERE event=? AND subject=?',id,actor.subject),
+    'ATTENDEE_UNKNOWN');
+  const { lastInsertRowid: turn } = db.write(
+    "INSERT INTO queue(event,subject,joined_at,party_size,status) VALUES (?,?,?,?,'waiting')",
+    id,actor.subject,at,attendee.party_size);
+  writeEvent(db,at,actorName(actor),'line.joined',id,String(turn),{partySize:attendee.party_size});
   return { ...turnView(db,findTurn(db,id,actor.subject)),repeated:false };
 }
 
@@ -42,7 +48,8 @@ export function leaveLine(db,actor,id,at) {
   }
   requireWhen(row.status === 'waiting' || row.status === 'offered',409,'TURN_NO_LONGER_CANCELLABLE');
   cancelTurn(db,row,'attendee_left');
-  writeEvent(db,at,actorName(actor),'line.left',id,String(row.turn));
+  writeEvent(db,at,actorName(actor),'line.left',id,String(row.turn),{
+    partySize:row.party_size,releasedSeats:row.status==='offered'?row.party_size:0});
   return { ...turnView(db,findTurn(db,id,actor.subject)),repeated:false };
 }
 
@@ -59,13 +66,14 @@ export function suspendAttendee(db,actor,id,subject,at) {
   if (row && (row.status === 'offered' || row.status === 'waiting')) cancelTurn(db,row,'attendee_suspended');
   db.write('UPDATE attendees SET suspended_at=? WHERE event=? AND subject=?',at,id,subject);
   writeEvent(db,at,actor.name,'attendee.suspended',id,subject,{
+    partySize:attendee.party_size,
     checkoutContinues:row?.status === 'processing'
   });
   return { event:id,subject,suspendedAt:at,repeated:false };
 }
 
 export function candidates(db,id,limit) {
-  return db.all(`SELECT q.turn,q.subject FROM queue q JOIN attendees a
+  return db.all(`SELECT q.turn,q.subject,q.party_size,q.bypassed_rounds FROM queue q JOIN attendees a
     ON a.event=q.event AND a.subject=q.subject
     WHERE q.event=? AND q.status='waiting' AND a.suspended_at IS NULL ORDER BY q.turn LIMIT ?`,id,limit);
 }

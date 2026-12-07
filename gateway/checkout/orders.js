@@ -28,7 +28,8 @@ export function startCheckout(db,actor,event,input,at) {
     VALUES (?,?,?,?,?,'pending')`,id,allowance.id,event,request,at);
   db.write("UPDATE allowances SET kind='used' WHERE id=?",allowance.id);
   db.write("UPDATE queue SET status='processing' WHERE turn=?",allowance.turn);
-  writeEvent(db,at,actorName(actor),'checkout.started',event,id,{turn:allowance.turn});
+  writeEvent(db,at,actorName(actor),'checkout.started',event,id,
+    {turn:allowance.turn,partySize:allowance.party_size});
   return {...attendeeOrder(loadOrder(db,id)),repeated:false};
 }
 

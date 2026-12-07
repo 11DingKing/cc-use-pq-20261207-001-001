@@ -40,8 +40,9 @@ export async function fixture(t,{pollLimit=6}={}) {
     pace:2,intervalMs:1000,permitMs:4000,...changes
   });
   const call=(actor,path,method,body,id='show')=>req(actor,'events/'+id+'/'+path,method,body);
-  const enrol=async(name,id='show',registration=secret())=>{
-    const entry=await call('desk','registrations','POST',{registration},id);
+  const enrol=async(name,id='show',registration=secret(),partySize=1)=>{
+    const entry=await call('desk','registrations','POST',
+      partySize===1?{registration}:{registration,partySize},id);
     credentials[name]=entry.credential;
     return {...entry,registration,name};
   };

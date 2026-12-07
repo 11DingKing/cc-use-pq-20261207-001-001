@@ -3,8 +3,9 @@ import { present,serial } from '../protocol/input.js';
 
 function orderView(db,row) {
   const result = db.one('SELECT outcome,recorded_at FROM outcomes WHERE checkout=?',row.id);
+  const allowance = db.one('SELECT party_size FROM allowances WHERE id=?',row.allowance);
   return {
-    id:row.id,status:row.status,request:row.request,
+    id:row.id,status:row.status,request:row.request,partySize:allowance.party_size,
     createdAt:row.created_at,assignedTo:row.worker,assignedAt:row.claimed_at,
     completion:result?{outcome:result.outcome,recordedAt:result.recorded_at}:null
   };
@@ -18,8 +19,10 @@ export function turnTrace(db,id,turn) {
   const order = allowance&&db.one('SELECT * FROM checkouts WHERE allowance=?',allowance.id);
   return {
     event:id,turn,status:row.status,reason:row.exit_reason,joinedAt:row.joined_at,
+    partySize:row.party_size,kind:row.party_size>1?'group':'solo',bypassedRounds:row.bypassed_rounds,
     permit:allowance?{state:allowance.kind,issuedAt:allowance.issued_at,
-      deadline:allowance.deadline,issuedDuringVersion:allowance.generation}:null,
+      deadline:allowance.deadline,partySize:allowance.party_size,
+      issuedDuringVersion:allowance.generation}:null,
     checkout:order?orderView(db,order):null
   };
 }
